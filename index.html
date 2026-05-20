@@ -624,7 +624,7 @@
   document.addEventListener("keydown", (e) => {
     if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
     if (e.code === "Space") { e.preventDefault(); state.running ? pauseTimer() : startTimer(); }
-    else if (e.key.toLowerCase() === "r") { resetTimer(); }
+    else if (e.key.toLowerCase() === "r") { if (state.startedAt && !confirm("Reset will discard the current block. Continue?")) return; resetTimer(); }
     else if (e.key.toLowerCase() === "d") { els.distInput.focus(); }
   });
 
