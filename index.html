@@ -1,0 +1,640 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Focus Timer + Distraction Log</title>
+<style>
+  :root {
+    --bg: #11141a;
+    --panel: #1a1f29;
+    --panel-2: #232a36;
+    --ink: #e6ecf3;
+    --muted: #8a94a6;
+    --accent: #6ee7b7;
+    --accent-2: #60a5fa;
+    --warn: #fbbf24;
+    --danger: #f87171;
+    --border: #2a3140;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    color: var(--ink);
+    background:
+      radial-gradient(1200px 600px at 10% -10%, #1b2230 0%, transparent 60%),
+      radial-gradient(900px 500px at 110% 10%, #14202a 0%, transparent 55%),
+      var(--bg);
+    min-height: 100vh;
+  }
+  .app {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 28px 20px 80px;
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 20px;
+  }
+  header {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 12px;
+  }
+  h1 { font-size: 20px; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .panel {
+    background: linear-gradient(180deg, var(--panel) 0%, var(--panel-2) 100%);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 18px;
+  }
+  .timer-wrap { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; align-items: stretch; }
+  @media (max-width: 700px) { .timer-wrap { grid-template-columns: 1fr; } }
+  .timer {
+    display: flex; flex-direction: column; align-items: center; gap: 14px;
+    padding: 18px 12px;
+  }
+  .ring { position: relative; width: 220px; height: 220px; }
+  .ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
+  .ring .bg { stroke: #2a3140; }
+  .ring .fg {
+    stroke: var(--accent);
+    transition: stroke-dashoffset .4s linear, stroke .3s;
+    filter: drop-shadow(0 0 6px rgba(110,231,183,.35));
+  }
+  .ring.break .fg { stroke: var(--accent-2); filter: drop-shadow(0 0 6px rgba(96,165,250,.35)); }
+  .ring .label {
+    position: absolute; inset: 0; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+  }
+  .time { font-size: 44px; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+  .mode { font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 2px; }
+  .controls { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  button {
+    background: #2a3140; color: var(--ink); border: 1px solid var(--border);
+    padding: 9px 14px; border-radius: 9px; font: inherit; cursor: pointer;
+    transition: transform .06s, background .15s, border-color .15s;
+  }
+  button:hover { background: #313a4c; }
+  button:active { transform: translateY(1px); }
+  button.primary { background: var(--accent); color: #0a1410; border-color: transparent; font-weight: 600; }
+  button.primary:hover { background: #87f0c4; }
+  button.ghost { background: transparent; }
+  button.danger { color: var(--danger); }
+  .settings { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field label { font-size: 12px; color: var(--muted); }
+  .field input, .field select {
+    background: #11151c; color: var(--ink); border: 1px solid var(--border);
+    border-radius: 8px; padding: 8px 10px; font: inherit;
+  }
+  .session-task {
+    display: flex; gap: 8px;
+  }
+  .session-task input { flex: 1; }
+  .log { display: flex; flex-direction: column; gap: 12px; }
+  .log-row { display: flex; gap: 8px; }
+  .log-row input { flex: 1; }
+  .distraction-list {
+    list-style: none; padding: 0; margin: 0;
+    display: flex; flex-direction: column; gap: 6px;
+    max-height: 220px; overflow-y: auto;
+  }
+  .distraction-list li {
+    display: flex; justify-content: space-between; gap: 8px;
+    padding: 8px 10px; background: #161b24; border: 1px solid var(--border); border-radius: 8px;
+    font-size: 14px;
+  }
+  .distraction-list .t { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+  .empty { color: var(--muted); font-style: italic; font-size: 13px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  @media (max-width: 600px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+  .stat { background: #161b24; border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+  .stat .v { font-size: 22px; font-weight: 600; }
+  .stat .k { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: 1px; }
+  .history {
+    max-height: 280px; overflow-y: auto;
+    display: flex; flex-direction: column; gap: 6px;
+  }
+  .h-row {
+    display: grid; grid-template-columns: 110px 1fr auto auto; gap: 10px; align-items: center;
+    padding: 8px 10px; background: #161b24; border: 1px solid var(--border); border-radius: 8px;
+    font-size: 13px;
+  }
+  .h-row .date { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .h-row .task { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h-row .dur { color: var(--accent); font-variant-numeric: tabular-nums; }
+  .h-row .dist { color: var(--warn); font-variant-numeric: tabular-nums; }
+  .tools { display: flex; gap: 8px; flex-wrap: wrap; }
+  .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .row h2 { font-size: 15px; margin: 0; font-weight: 600; }
+  .pill {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px;
+    background: #1f2937; color: var(--muted); border: 1px solid var(--border);
+  }
+  .pill.live { background: rgba(110,231,183,.12); color: var(--accent); border-color: rgba(110,231,183,.3); }
+  .pill.break { background: rgba(96,165,250,.12); color: var(--accent-2); border-color: rgba(96,165,250,.3); }
+  .footer { color: var(--muted); font-size: 12px; text-align: center; }
+  a { color: var(--accent-2); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1>Focus Timer <span class="pill" id="stateBadge">idle</span></h1>
+      <div class="sub">Pomodoro-style timer with a quick distraction log. Everything stays in your browser.</div>
+    </div>
+    <div class="tools">
+      <button class="ghost" id="exportBtn" title="Export full history to CSV">Export CSV</button>
+      <button class="ghost danger" id="clearBtn" title="Erase all saved data">Reset all</button>
+    </div>
+  </header>
+
+  <section class="panel">
+    <div class="timer-wrap">
+      <div class="timer">
+        <div class="ring" id="ring">
+          <svg viewBox="0 0 120 120">
+            <circle class="bg" cx="60" cy="60" r="54" fill="none" stroke-width="8"></circle>
+            <circle class="fg" cx="60" cy="60" r="54" fill="none" stroke-width="8"
+                    stroke-linecap="round" stroke-dasharray="339.292" stroke-dashoffset="0"></circle>
+          </svg>
+          <div class="label">
+            <div class="mode" id="modeLabel">Focus</div>
+            <div class="time" id="timeLabel">25:00</div>
+          </div>
+        </div>
+        <div class="controls">
+          <button class="primary" id="startBtn">Start</button>
+          <button id="pauseBtn" disabled>Pause</button>
+          <button id="resetBtn">Reset</button>
+          <button class="ghost" id="skipBtn" title="End the current session early">Finish early</button>
+        </div>
+      </div>
+
+      <div>
+        <div class="row"><h2>This session</h2></div>
+        <div class="session-task">
+          <input id="taskInput" type="text" placeholder="What are you focusing on?" maxlength="120">
+        </div>
+        <div class="settings" style="margin-top:14px;">
+          <div class="field">
+            <label for="focusMins">Focus length (min)</label>
+            <input id="focusMins" type="number" min="1" max="180" value="25">
+          </div>
+          <div class="field">
+            <label for="breakMins">Break length (min)</label>
+            <input id="breakMins" type="number" min="1" max="60" value="5">
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:18px;"><h2>Distractions during focus</h2>
+          <span class="sub" id="distCount">0</span>
+        </div>
+        <div class="log-row">
+          <input id="distInput" type="text" placeholder="Quick — what just pulled you away?" maxlength="200">
+          <button id="distAdd">Log</button>
+        </div>
+        <ul class="distraction-list" id="distList"></ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="row"><h2>Today</h2><span class="sub" id="todayDate"></span></div>
+    <div class="stats">
+      <div class="stat"><div class="k">Focus blocks</div><div class="v" id="statBlocks">0</div></div>
+      <div class="stat"><div class="k">Focus minutes</div><div class="v" id="statMins">0</div></div>
+      <div class="stat"><div class="k">Distractions</div><div class="v" id="statDist">0</div></div>
+      <div class="stat"><div class="k">Avg per block</div><div class="v" id="statAvg">0</div></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="row"><h2>History</h2><span class="sub" id="historyCount">0 sessions</span></div>
+    <div class="history" id="history"></div>
+  </section>
+
+  <div class="footer">Stored locally in <code>localStorage</code>. To back up, hit Export CSV. &mdash; <span id="folderHint">D:\data\focus-timer</span></div>
+</div>
+
+<script>
+(() => {
+  "use strict";
+
+  const STORAGE_KEY = "focus-timer-v1";
+  const DEFAULTS = { focusMins: 25, breakMins: 5, task: "" };
+  const RING_CIRC = 339.292; // 2*pi*54
+
+  const $ = (id) => document.getElementById(id);
+  const els = {
+    ring: $("ring"),
+    fg: document.querySelector(".ring .fg"),
+    timeLabel: $("timeLabel"),
+    modeLabel: $("modeLabel"),
+    stateBadge: $("stateBadge"),
+    startBtn: $("startBtn"),
+    pauseBtn: $("pauseBtn"),
+    resetBtn: $("resetBtn"),
+    skipBtn: $("skipBtn"),
+    taskInput: $("taskInput"),
+    focusMins: $("focusMins"),
+    breakMins: $("breakMins"),
+    distInput: $("distInput"),
+    distAdd: $("distAdd"),
+    distList: $("distList"),
+    distCount: $("distCount"),
+    statBlocks: $("statBlocks"),
+    statMins: $("statMins"),
+    statDist: $("statDist"),
+    statAvg: $("statAvg"),
+    todayDate: $("todayDate"),
+    history: $("history"),
+    historyCount: $("historyCount"),
+    exportBtn: $("exportBtn"),
+    clearBtn: $("clearBtn"),
+  };
+
+  // ---------- storage ----------
+  function loadStore() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return { settings: { ...DEFAULTS }, sessions: [] };
+      const parsed = JSON.parse(raw);
+      parsed.settings = { ...DEFAULTS, ...(parsed.settings || {}) };
+      parsed.sessions = parsed.sessions || [];
+      return parsed;
+    } catch {
+      return { settings: { ...DEFAULTS }, sessions: [] };
+    }
+  }
+  function saveStore() {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(store));
+  }
+  const store = loadStore();
+
+  // ---------- timer state ----------
+  // mode: "focus" | "break"
+  // running: bool; remaining: ms; lastTick: timestamp; totalMs: planned ms
+  const state = {
+    mode: "focus",
+    running: false,
+    remaining: store.settings.focusMins * 60_000,
+    totalMs: store.settings.focusMins * 60_000,
+    lastTick: 0,
+    currentDistractions: [],
+    startedAt: null,
+  };
+
+  // ---------- helpers ----------
+  const pad = (n) => String(n).padStart(2, "0");
+  const fmtMS = (ms) => {
+    const s = Math.max(0, Math.ceil(ms / 1000));
+    return `${pad(Math.floor(s / 60))}:${pad(s % 60)}`;
+  };
+  const fmtClock = (ts) => {
+    const d = new Date(ts);
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+  };
+  const fmtDate = (ts) => {
+    const d = new Date(ts);
+    return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+  };
+  const todayStr = () => fmtDate(Date.now());
+
+  function plannedMsForMode() {
+    return state.mode === "focus"
+      ? store.settings.focusMins * 60_000
+      : store.settings.breakMins * 60_000;
+  }
+
+  // ---------- rendering ----------
+  function renderTimer() {
+    els.timeLabel.textContent = fmtMS(state.remaining);
+    els.modeLabel.textContent = state.mode === "focus" ? "Focus" : "Break";
+    els.ring.classList.toggle("break", state.mode === "break");
+    const pct = state.totalMs > 0 ? (state.remaining / state.totalMs) : 0;
+    els.fg.setAttribute("stroke-dashoffset", String(RING_CIRC * (1 - pct)));
+
+    els.stateBadge.className = "pill " + (state.running
+        ? (state.mode === "focus" ? "live" : "break")
+        : "");
+    els.stateBadge.textContent = state.running
+        ? (state.mode === "focus" ? "focusing" : "on break")
+        : "idle";
+
+    els.startBtn.disabled = state.running;
+    els.pauseBtn.disabled = !state.running;
+    els.startBtn.textContent = (state.remaining < state.totalMs && !state.running) ? "Resume" : "Start";
+
+    document.title = state.running
+      ? `${fmtMS(state.remaining)} — ${state.mode === "focus" ? "Focus" : "Break"}`
+      : "Focus Timer + Distraction Log";
+  }
+
+  function renderDistractions() {
+    els.distList.innerHTML = "";
+    if (state.currentDistractions.length === 0) {
+      const li = document.createElement("li");
+      li.className = "empty";
+      li.textContent = "No distractions logged yet for this block.";
+      els.distList.appendChild(li);
+    } else {
+      for (const d of state.currentDistractions) {
+        const li = document.createElement("li");
+        const txt = document.createElement("span");
+        txt.textContent = d.text;
+        const t = document.createElement("span");
+        t.className = "t";
+        t.textContent = fmtClock(d.ts);
+        li.appendChild(txt);
+        li.appendChild(t);
+        els.distList.appendChild(li);
+      }
+    }
+    els.distCount.textContent = `${state.currentDistractions.length} logged`;
+  }
+
+  function renderToday() {
+    const today = todayStr();
+    els.todayDate.textContent = today;
+    const todaysSessions = store.sessions.filter(s => s.completed && s.mode === "focus" && fmtDate(s.startedAt) === today);
+    const blocks = todaysSessions.length;
+    const minutes = todaysSessions.reduce((a, s) => a + Math.round(s.actualMs / 60000), 0);
+    const distractions = todaysSessions.reduce((a, s) => a + (s.distractions ? s.distractions.length : 0), 0);
+    els.statBlocks.textContent = blocks;
+    els.statMins.textContent = minutes;
+    els.statDist.textContent = distractions;
+    els.statAvg.textContent = blocks ? (distractions / blocks).toFixed(1) : "0";
+  }
+
+  function renderHistory() {
+    els.history.innerHTML = "";
+    const recent = store.sessions.slice().reverse().slice(0, 50);
+    els.historyCount.textContent = `${store.sessions.length} session${store.sessions.length === 1 ? "" : "s"}`;
+    if (recent.length === 0) {
+      const empty = document.createElement("div");
+      empty.className = "empty";
+      empty.textContent = "Nothing yet. Start a focus block above.";
+      els.history.appendChild(empty);
+      return;
+    }
+    for (const s of recent) {
+      const row = document.createElement("div");
+      row.className = "h-row";
+      const date = document.createElement("div");
+      date.className = "date";
+      date.textContent = `${fmtDate(s.startedAt)} ${fmtClock(s.startedAt).slice(0,5)}`;
+      const task = document.createElement("div");
+      task.className = "task";
+      task.title = s.task || "(no task)";
+      task.textContent = (s.mode === "break" ? "☕ Break" : (s.task || "(no task)"));
+      const dur = document.createElement("div");
+      dur.className = "dur";
+      dur.textContent = `${Math.round(s.actualMs / 60000)}m`;
+      const dist = document.createElement("div");
+      dist.className = "dist";
+      const dn = s.distractions ? s.distractions.length : 0;
+      dist.textContent = s.mode === "focus" ? `${dn} ✦` : "";
+      row.append(date, task, dur, dist);
+      els.history.appendChild(row);
+    }
+  }
+
+  function renderAll() {
+    renderTimer();
+    renderDistractions();
+    renderToday();
+    renderHistory();
+  }
+
+  // ---------- timer ticking ----------
+  let tickHandle = null;
+  function tick() {
+    if (!state.running) return;
+    const now = performance.now();
+    const dt = now - state.lastTick;
+    state.lastTick = now;
+    state.remaining -= dt;
+    if (state.remaining <= 0) {
+      state.remaining = 0;
+      finishSession(/*natural*/ true);
+      return;
+    }
+    renderTimer();
+  }
+
+  function startTicking() {
+    if (tickHandle) return;
+    state.lastTick = performance.now();
+    tickHandle = setInterval(tick, 250);
+  }
+  function stopTicking() {
+    if (tickHandle) { clearInterval(tickHandle); tickHandle = null; }
+  }
+
+  // ---------- actions ----------
+  function startTimer() {
+    if (state.running) return;
+    if (!state.startedAt) {
+      state.startedAt = Date.now();
+      state.totalMs = plannedMsForMode();
+      if (state.remaining > state.totalMs) state.remaining = state.totalMs;
+    }
+    state.running = true;
+    startTicking();
+    renderTimer();
+  }
+
+  function pauseTimer() {
+    if (!state.running) return;
+    state.running = false;
+    stopTicking();
+    renderTimer();
+  }
+
+  function resetTimer() {
+    stopTicking();
+    state.running = false;
+    state.mode = "focus";
+    state.totalMs = store.settings.focusMins * 60_000;
+    state.remaining = state.totalMs;
+    state.currentDistractions = [];
+    state.startedAt = null;
+    renderAll();
+  }
+
+  function finishSession(natural) {
+    stopTicking();
+    const endedAt = Date.now();
+    const startedAt = state.startedAt || endedAt;
+    const actualMs = Math.min(state.totalMs, endedAt - startedAt);
+    const record = {
+      id: `${startedAt}-${Math.random().toString(36).slice(2,7)}`,
+      mode: state.mode,
+      task: state.mode === "focus" ? (els.taskInput.value || "").trim() : "",
+      startedAt,
+      endedAt,
+      plannedMs: state.totalMs,
+      actualMs,
+      completed: natural,
+      distractions: state.mode === "focus" ? state.currentDistractions.slice() : [],
+    };
+    store.sessions.push(record);
+    saveStore();
+
+    // flip mode
+    state.running = false;
+    state.startedAt = null;
+    state.currentDistractions = [];
+    if (state.mode === "focus") {
+      state.mode = "break";
+      state.totalMs = store.settings.breakMins * 60_000;
+    } else {
+      state.mode = "focus";
+      state.totalMs = store.settings.focusMins * 60_000;
+    }
+    state.remaining = state.totalMs;
+
+    renderAll();
+    notifyDone(record);
+  }
+
+  function addDistraction() {
+    const text = (els.distInput.value || "").trim();
+    if (!text) return;
+    if (state.mode !== "focus") return; // only during focus
+    state.currentDistractions.push({ ts: Date.now(), text });
+    els.distInput.value = "";
+    renderDistractions();
+  }
+
+  function exportCSV() {
+    const rows = [["session_id","date","start_time","end_time","mode","task","planned_min","actual_min","completed","distraction_count","distraction_index","distraction_time","distraction_text"]];
+    for (const s of store.sessions) {
+      const date = fmtDate(s.startedAt);
+      const start = fmtClock(s.startedAt);
+      const end = fmtClock(s.endedAt);
+      const planned = Math.round(s.plannedMs / 60000);
+      const actual = +(s.actualMs / 60000).toFixed(2);
+      const dn = s.distractions ? s.distractions.length : 0;
+      if (dn === 0) {
+        rows.push([s.id, date, start, end, s.mode, s.task, planned, actual, s.completed, 0, "", ""]);
+      } else {
+        s.distractions.forEach((d, i) => {
+          rows.push([s.id, date, start, end, s.mode, s.task, planned, actual, s.completed, dn, i+1, fmtClock(d.ts), d.text]);
+        });
+      }
+    }
+    const csv = rows.map(r => r.map(cell => {
+      const v = cell === null || cell === undefined ? "" : String(cell);
+      return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+    }).join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `focus-log-${todayStr()}.csv`;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function clearAll() {
+    if (!confirm("Erase all saved focus history? This cannot be undone.")) return;
+    localStorage.removeItem(STORAGE_KEY);
+    store.settings = { ...DEFAULTS };
+    store.sessions = [];
+    els.taskInput.value = "";
+    els.focusMins.value = store.settings.focusMins;
+    els.breakMins.value = store.settings.breakMins;
+    resetTimer();
+  }
+
+  // ---------- notification on finish ----------
+  function notifyDone(record) {
+    // soft chime via WebAudio
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.connect(g); g.connect(ctx.destination);
+      o.type = "sine";
+      o.frequency.setValueAtTime(record.mode === "focus" ? 660 : 520, ctx.currentTime);
+      g.gain.setValueAtTime(0, ctx.currentTime);
+      g.gain.linearRampToValueAtTime(.18, ctx.currentTime + .03);
+      g.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + .9);
+      o.start(); o.stop(ctx.currentTime + 1);
+    } catch {}
+    if (window.Notification && Notification.permission === "granted") {
+      const title = record.mode === "focus" ? "Focus block done" : "Break done";
+      const body = record.mode === "focus"
+        ? `${Math.round(record.actualMs/60000)} min focused${record.distractions.length ? `, ${record.distractions.length} distractions` : ""}.`
+        : `Time to focus.`;
+      new Notification(title, { body });
+    }
+  }
+
+  // ---------- wire up ----------
+  els.startBtn.addEventListener("click", () => {
+    if (window.Notification && Notification.permission === "default") {
+      Notification.requestPermission().catch(()=>{});
+    }
+    startTimer();
+  });
+  els.pauseBtn.addEventListener("click", pauseTimer);
+  els.resetBtn.addEventListener("click", () => {
+    if (state.startedAt && !confirm("Reset will discard the current block. Continue?")) return;
+    resetTimer();
+  });
+  els.skipBtn.addEventListener("click", () => {
+    if (!state.startedAt) return;
+    if (!confirm("End this block now and record it?")) return;
+    finishSession(/*natural*/ false);
+  });
+  els.distAdd.addEventListener("click", addDistraction);
+  els.distInput.addEventListener("keydown", (e) => { if (e.key === "Enter") addDistraction(); });
+
+  els.focusMins.addEventListener("change", () => {
+    const v = Math.max(1, Math.min(180, Number(els.focusMins.value) || DEFAULTS.focusMins));
+    els.focusMins.value = v;
+    store.settings.focusMins = v;
+    saveStore();
+    if (!state.running && state.mode === "focus") {
+      state.totalMs = v * 60_000; state.remaining = state.totalMs; renderTimer();
+    }
+  });
+  els.breakMins.addEventListener("change", () => {
+    const v = Math.max(1, Math.min(60, Number(els.breakMins.value) || DEFAULTS.breakMins));
+    els.breakMins.value = v;
+    store.settings.breakMins = v;
+    saveStore();
+    if (!state.running && state.mode === "break") {
+      state.totalMs = v * 60_000; state.remaining = state.totalMs; renderTimer();
+    }
+  });
+  els.taskInput.addEventListener("input", () => {
+    store.settings.task = els.taskInput.value;
+    saveStore();
+  });
+
+  els.exportBtn.addEventListener("click", exportCSV);
+  els.clearBtn.addEventListener("click", clearAll);
+
+  document.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA") return;
+    if (e.code === "Space") { e.preventDefault(); state.running ? pauseTimer() : startTimer(); }
+    else if (e.key.toLowerCase() === "r") { resetTimer(); }
+    else if (e.key.toLowerCase() === "d") { els.distInput.focus(); }
+  });
+
+  // init form values from store
+  els.focusMins.value = store.settings.focusMins;
+  els.breakMins.value = store.settings.breakMins;
+  els.taskInput.value = store.settings.task || "";
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
